@@ -6,8 +6,7 @@ import { getArtistAlbums } from "../utils/artist-discography";
 import { getFavoriteAlbums } from "../utils/favorite-albums-to-queue";
 import { logs } from "../utils/logs";
 import { addTracksToPlaylist, createNewPlaylist, deletePlaylist, getTracksByMixId } from "../utils/mix-to-playlist";
-import { lidarrEnabled } from "../../services/lidarr";
-import { skipIfInLidarr } from "../../services/lidarr-skip";
+import { lidarrEnabled, skipIfInLidarr } from "../../services/lidarr";
 import { filterPlaylistAgainstLidarr } from "../utils/playlist-lidarr-filter";
 import { writeAllExistM3u } from "../utils/playlist-m3u";
 
