@@ -1,0 +1,146 @@
+// api/src/processing/utils/playlist-m3u.ts
+import fs from "fs";
+import path from "path";
+
+import { PROCESSING_PATH } from "../../../constants";
+import { getAppInstance } from "../../helpers/app-instance";
+import { ProcessingItemType } from "../../types";
+
+import { logs } from "./logs";
+
+export type PlaylistPlanEntry = {
+  trackId: number;
+  artist: string;
+  title: string;
+  durationSec?: number;
+  existingPath?: string; // Tidarr-side path, set when the track is already in Lidarr
+};
+
+// In memory: lost on restart, in which case tiddl's partial m3u is kept
+const plans = new Map<string, PlaylistPlanEntry[]>();
+export const tempPlaylists = new Map<string, string>();
+
+export const setPlaylistPlan = (id: string, plan: PlaylistPlanEntry[]) =>
+  plans.set(id, plan);
+export const forgetTempPlaylist = (id: string) => tempPlaylists.delete(id);
+export function clearPlaylistState(id: string) {
+  plans.delete(id);
+  tempPlaylists.delete(id);
+}
+
+const getBasePath = () =>
+  process.env.M3U_BASEPATH_FILE?.replaceAll('"', "") || ".";
+
+// Same form as replacePathInM3U: {basePath}/{path relative to library root}
+function toM3uPath(existingPath: string, libraryPath: string): string {
+  const rel = path.relative(libraryPath, existingPath);
+  if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
+    return `${getBasePath()}/${rel}`;
+  }
+  // Outside Tidarr's library: optional translation, else absolute
+  const from = process.env.LIDARR_M3U_PATH_FROM;
+  const to = process.env.LIDARR_M3U_PATH_TO;
+  return from && to && existingPath.startsWith(from)
+    ? to + existingPath.slice(from.length)
+    : existingPath;
+}
+
+function buildM3u(
+  plan: PlaylistPlanEntry[],
+  downloaded: string[] | null, // tiddl's entries for the missing tracks, in order
+  libraryPath: string,
+): string {
+  let next = 0;
+  const lines = ["#EXTM3U"];
+  for (const e of plan) {
+    const file = e.existingPath
+      ? toM3uPath(e.existingPath, libraryPath)
+      : downloaded?.[next++];
+    if (!file) continue; // not downloaded and not owned: leave it out
+    lines.push(
+      `#EXTINF:${Math.round(e.durationSec ?? -1)},${e.artist} - ${e.title}`,
+      file,
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+const parseEntries = (content: string) =>
+  content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+
+function findM3u(root: string): string | null {
+  const files = fs.readdirSync(root, { recursive: true }) as string[];
+  const m3us = files.filter((f) => /\.m3u$/i.test(f));
+  return m3us.length === 1 ? path.join(root, m3us[0]) : null;
+}
+
+/** Partial download: merge tiddl's m3u with the Lidarr-owned tracks. */
+export async function rewritePlaylistM3u(
+  item: ProcessingItemType,
+): Promise<boolean> {
+  const plan = plans.get(item.id);
+  if (!plan) return false;
+
+  const libraryPath =
+    getAppInstance().locals.tiddlConfig?.download?.download_path;
+  if (!libraryPath) return false;
+
+  try {
+    const m3uPath = findM3u(`${PROCESSING_PATH}/${item.id}`);
+    if (!m3uPath) {
+      logs(item.id, "⚠️ [LIDARR] No single m3u found, nothing to merge");
+      return false;
+    }
+
+    const downloaded = parseEntries(fs.readFileSync(m3uPath, "utf-8"));
+    const missingCount = plan.filter((e) => !e.existingPath).length;
+    if (downloaded.length !== missingCount) {
+      logs(
+        item.id,
+        `⚠️ [LIDARR] m3u has ${downloaded.length} entries, expected ${missingCount}. Keeping tiddl's m3u`,
+      );
+      return false;
+    }
+
+    fs.writeFileSync(m3uPath, buildM3u(plan, downloaded, libraryPath), "utf-8");
+    logs(item.id, `✅ [LIDARR] m3u rebuilt with ${plan.length} tracks`);
+    return true;
+  } catch (e) {
+    logs(
+      item.id,
+      `⚠️ [LIDARR] m3u merge failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return false;
+  }
+}
+
+/** Every track already owned: no download, so write the m3u straight into the library. */
+export async function writeAllExistM3u(item: ProcessingItemType): Promise<void> {
+  const plan = plans.get(item.id);
+  plans.delete(item.id);
+  if (!plan) return;
+
+  const cfg = getAppInstance().locals.tiddlConfig;
+  const libraryPath = cfg?.download?.download_path;
+  if (!cfg?.m3u?.save || !libraryPath) return;
+  const allowed = cfg.m3u.allowed;
+  if (allowed?.length && !allowed.includes("playlist")) return;
+
+  const template = cfg.m3u.templates?.playlist ?? "Playlists/{playlist.title}";
+  const safeTitle = (item.title || "Playlist").replace(/[\\/:*?"<>|]/g, "_");
+  const m3uFilePath = path.join(
+    libraryPath,
+    `${template.replace(/\{playlist\.title\}/g, safeTitle)}.m3u`,
+  );
+
+  try {
+    fs.mkdirSync(path.dirname(m3uFilePath), { recursive: true });
+    fs.writeFileSync(m3uFilePath, buildM3u(plan, null, libraryPath), "utf-8");
+    logs(item.id, `✅ [LIDARR] m3u written: ${path.relative(libraryPath, m3uFilePath)} (${plan.length} tracks)`);
+  } catch (e) {
+    logs(item.id, `⚠️ [LIDARR] m3u write failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}

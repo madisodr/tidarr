@@ -5,12 +5,11 @@ import { ProcessingItemType } from "../../types";
 import { getArtistAlbums } from "../utils/artist-discography";
 import { getFavoriteAlbums } from "../utils/favorite-albums-to-queue";
 import { logs } from "../utils/logs";
-import {
-  addTracksToPlaylist,
-  createNewPlaylist,
-  deletePlaylist,
-  getTracksByMixId,
-} from "../utils/mix-to-playlist";
+import { addTracksToPlaylist, createNewPlaylist, deletePlaylist, getTracksByMixId } from "../utils/mix-to-playlist";
+import { lidarrEnabled } from "../../services/lidarr";
+import { skipIfInLidarr } from "../../services/lidarr-skip";
+import { filterPlaylistAgainstLidarr } from "../utils/playlist-lidarr-filter";
+import { writeAllExistM3u } from "../utils/playlist-m3u";
 
 /**
  * Prepares a mix for download by converting it to a Tidal playlist
@@ -64,6 +63,31 @@ export async function handleDownload(
     await getFavoriteAlbums(item);
     await app.locals.processingStack.actions.removeItem(item.id);
     // removeItem triggers processQueue internally — no need to call onComplete
+    return;
+  }
+
+  if (item.type === "playlist" && lidarrEnabled() && item.source !== "lidarr") {
+    logs(item.id, "⏭️ [LIDARR] Playlist found, lidarr enabled")
+    const result = await filterPlaylistAgainstLidarr(item);
+
+    if (result.kind === "all_exist") {
+      logs(item.id, "⏭️ [LIDARR] Every track already in library, nothing to download");
+      await writeAllExistM3u(item);
+      item.status = "finished";
+      item.skipped = true;
+      item.loading = false;
+      onComplete(); // queue-manager's finished early return handles it
+      return;
+    }
+
+    if (result.kind === "filtered") {
+      playlistId = result.playlistId;
+      item.url = `playlist/${playlistId}`;
+    }
+  }
+
+  if (await skipIfInLidarr(item, app)) {
+    onComplete(); // let the queue manager advance
     return;
   }
 

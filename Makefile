@@ -1,7 +1,7 @@
 IMAGE=cstaelen/tidarr
-IMAGE_TAG?=testing
+IMAGE_TAG?=danimaltest1
 BUILD_VERSION?=0.0.0-prod
-PLATFORMS?=linux/amd64,linux/arm64
+PLATFORMS?=linux/amd64
 DOCKERFILE=./docker/Dockerfile
 DOCKER_COMPOSE  = $(or docker compose, docker-compose)
 
@@ -71,7 +71,8 @@ quality-format-fix: ## Fix code formatting
 ##-----------
 
 docker-build:
-	docker buildx build --platform ${PLATFORMS} --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t ${IMAGE}:${IMAGE_TAG} .
+	docker buildx build --platform ${PLATFORMS} --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t sendai.snowshoe-universe.ts.net:3005/danimal/${IMAGE}:${IMAGE_TAG} .
+	docker push sendai.snowshoe-universe.ts.net:3005/danimal/${IMAGE}:${IMAGE_TAG}
 
 docker-run: ## Run tidarr docker image
 	docker run \
@@ -94,4 +95,3 @@ help: ## List Makefile commands
 	@grep -E '(^[a-zA-Z0-9_-]+:.*?##.*$$)|(^##)' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[32m%-30s\033[0m %s\n", $$1, $$2}' | sed -e 's/\[32m##/[33m/'
 
 .DEFAULT_GOAL := help
-
