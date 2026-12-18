@@ -1,7 +1,7 @@
 IMAGE=cstaelen/tidarr
-IMAGE_TAG?=danimaltest1
+IMAGE_TAG?=testing
 BUILD_VERSION?=0.0.0-prod
-PLATFORMS?=linux/amd64
+PLATFORMS?=linux/amd64,linux/arm64
 DOCKERFILE=./docker/Dockerfile
 DOCKER_COMPOSE  = $(or docker compose, docker-compose)
 
@@ -71,8 +71,7 @@ quality-format-fix: ## Fix code formatting
 ##-----------
 
 docker-build:
-	docker buildx build --platform ${PLATFORMS} --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t sendai.snowshoe-universe.ts.net:3005/danimal/${IMAGE}:${IMAGE_TAG} .
-	docker push sendai.snowshoe-universe.ts.net:3005/danimal/${IMAGE}:${IMAGE_TAG}
+	docker buildx build --platform ${PLATFORMS} --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t ${IMAGE}:${IMAGE_TAG} .
 
 docker-run: ## Run tidarr docker image
 	docker run \

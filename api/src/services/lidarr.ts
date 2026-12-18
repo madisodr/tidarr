@@ -3,7 +3,6 @@
 
 import { Express } from "express";
 import { ProcessingItemType } from "../types";
-import { logs } from "../processing/utils/logs";
 
 type LidarrArtist = { id: number; artistName: string };
 type LidarrTrack = {
@@ -28,9 +27,9 @@ async function lidarr<T>(path: string): Promise<T> {
   const res = await fetch(`${LIDARR_URL}/api/v1${path}`, {
     headers: { "X-Api-Key": LIDARR_API_KEY! },
   });
-    
+
   if (!res.ok) throw new Error(`Lidarr ${path} -> ${res.status}`);
-    
+
   return res.json() as Promise<T>;
 }
 
@@ -57,12 +56,9 @@ async function getArtists() {
 // cache calls to lidarr
 const artistDataCache = new Map<number, { at: number; tracks: LidarrTrack[]; files: LidarrTrackFile[] }>();
 async function getArtistData(artistId: number) {
-  logs("[LIDARR]", `Checking Artist Data Cache`)
-  
   const hit = artistDataCache.get(artistId);
   if (hit && Date.now() - hit.at < 60_000) return hit;
-  
-  logs("[LIDARR]", `Calling Lidarr Directly`)
+
   const [tracks, files] = await Promise.all([lidarr<LidarrTrack[]>(`/track?artistId=${artistId}`), lidarr<LidarrTrackFile[]>(`/trackfile?artistId=${artistId}`)]);
   const entry = { at: Date.now(), tracks, files };
   artistDataCache.set(artistId, entry);
@@ -75,7 +71,7 @@ function mapPath(p: string) {
 
 export async function findExistingTrack(opts: { artist: string; title: string; durationSec?: number }): Promise<string | null> {
   if (!lidarrEnabled()) {
-      logs(opts.title, `❌ [LIDARR] lookup failed, falling back to download: lidarr not connected`)
+      console.log(`❌ [LIDARR] lidarr not connected, falling back to download.`)
       return null;
   }
   
@@ -83,29 +79,29 @@ export async function findExistingTrack(opts: { artist: string; title: string; d
     const wantArtist = normalize(opts.artist);
     const artist = (await getArtists()).find((a) => normalize(a.artistName) === wantArtist);
     if (!artist) {
-      logs(opts.artist, `❌ [LIDARR] artist missing`)
+      console.log(`❌ [LIDARR] Artist lookup failed.`)
       return null;
     }
 
     const wantTitle = normalize(opts.title);
     const artistData = await getArtistData(artist.id);
     const tracks = artistData.tracks;
-    
+
     tracks.forEach((t: LidarrTrack) => {
       let op = normalize(t.title);
       if (t.hasFile)
         op += " : ✅"
       else
         op += " : ❌"
-      
-      logs(opts.title, op);
+
+      console.log(`[LIDARR][DEBUG] : ` + op)
     });
-    
-    logs(opts.title, "Normalized: " + wantTitle)
+
+    console.log(`[LIDARR][DEBUG] Normalized Title: ` + wantTitle)
 
     const match = tracks.find((t) => t.hasFile && normalize(t.title) === wantTitle);
     if (!match) {
-      logs(opts.title, `❌ [LIDARR] title missing`)
+      console.log(`❌ [LIDARR] song title lookup failed.`)
       return null;
     }
 
@@ -132,7 +128,7 @@ export async function skipIfInLidarr(item: ProcessingItemType, app: Express): Pr
         return false;
     }
 
-  logs(item.id, `⏭️ [LIDARR] Already in library, skipping: ${existing}`);
+  console.log(`⏭️ [LIDARR] Already in library, skipping: ${existing}`);
   item.status = "finished";
   item.skipped = true;
   item.loading = false;
