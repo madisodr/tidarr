@@ -7,6 +7,7 @@ import { ProcessingItemType } from "../../types";
 import { tempPlaylists, clearPlaylistState, PlaylistPlanEntry, setPlaylistPlan } from "./playlist-m3u";
 
 import { logs } from "./logs";
+import { snapshotOldPlaylist } from "./lidarr-reconcile";
 import {
   addTracksToPlaylist,
   createNewPlaylist,
@@ -78,6 +79,7 @@ export async function filterPlaylistAgainstLidarr(
 
     if (existing === 0) return { kind: "unchanged" };
     setPlaylistPlan(item.id, plan); // needed by both m3u paths
+    snapshotOldPlaylist(item); // before the sync overwrites the playlist m3u
     if (missing.length === 0) return { kind: "all_exist" };
 
     tempId = await createNewPlaylist(item); // named after item.title

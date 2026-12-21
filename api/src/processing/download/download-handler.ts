@@ -9,6 +9,7 @@ import { addTracksToPlaylist, createNewPlaylist, deletePlaylist, getTracksByMixI
 import { lidarrEnabled, skipIfInLidarr } from "../../services/lidarr";
 import { filterPlaylistAgainstLidarr } from "../utils/playlist-lidarr-filter";
 import { writeAllExistM3u } from "../utils/playlist-m3u";
+import { reconcilePlaylist } from "../utils/lidarr-reconcile";
 
 /**
  * Prepares a mix for download by converting it to a Tidal playlist
@@ -72,6 +73,7 @@ export async function handleDownload(
     if (result.kind === "all_exist") {
       logs(item.id, "⏭️ [LIDARR] Every track already in library, nothing to download");
       await writeAllExistM3u(item);
+      await reconcilePlaylist(item);
       item.status = "finished";
       item.skipped = true;
       item.loading = false;

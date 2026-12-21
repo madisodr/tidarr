@@ -22,17 +22,30 @@ export const tempPlaylists = new Map<string, string>();
 
 export const setPlaylistPlan = (id: string, plan: PlaylistPlanEntry[]) =>
   plans.set(id, plan);
+export const getPlaylistPlan = (id: string) => plans.get(id);
+
+// What the previous sync's m3u listed (entry + EXTINF text), for lidarr-reconcile
+export type OldM3uEntry = { entry: string; extinf?: string };
+const oldEntries = new Map<string, OldM3uEntry[]>();
+export const setOldPlaylistEntries = (id: string, e: OldM3uEntry[]) =>
+  oldEntries.set(id, e);
+export const takeOldPlaylistEntries = (id: string) => {
+  const e = oldEntries.get(id);
+  oldEntries.delete(id);
+  return e;
+};
 export const forgetTempPlaylist = (id: string) => tempPlaylists.delete(id);
 export function clearPlaylistState(id: string) {
   plans.delete(id);
   tempPlaylists.delete(id);
+  oldEntries.delete(id);
 }
 
 const getBasePath = () =>
   process.env.M3U_BASEPATH_FILE?.replaceAll('"', "") || ".";
 
 // Same form as replacePathInM3U: {basePath}/{path relative to library root}
-function toM3uPath(existingPath: string, libraryPath: string): string {
+export function toM3uPath(existingPath: string, libraryPath: string): string {
   const rel = path.relative(libraryPath, existingPath);
   if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
     return `${getBasePath()}/${rel}`;
@@ -120,7 +133,6 @@ export async function rewritePlaylistM3u(
 /** Every track already owned: no download, so write the m3u straight into the library. */
 export async function writeAllExistM3u(item: ProcessingItemType): Promise<void> {
   const plan = plans.get(item.id);
-  plans.delete(item.id);
   if (!plan) return;
 
   const cfg = getAppInstance().locals.tiddlConfig;

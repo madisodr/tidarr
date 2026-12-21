@@ -33,7 +33,7 @@ async function lidarr<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-const normalize = (s: string) =>
+export const normalize = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")
@@ -86,18 +86,6 @@ export async function findExistingTrack(opts: { artist: string; title: string; d
     const wantTitle = normalize(opts.title);
     const artistData = await getArtistData(artist.id);
     const tracks = artistData.tracks;
-
-    tracks.forEach((t: LidarrTrack) => {
-      let op = normalize(t.title);
-      if (t.hasFile)
-        op += " : ✅"
-      else
-        op += " : ❌"
-
-      console.log(`[LIDARR][DEBUG] : ` + op)
-    });
-
-    console.log(`[LIDARR][DEBUG] Normalized Title: ` + wantTitle)
 
     const match = tracks.find((t) => t.hasFile && normalize(t.title) === wantTitle);
     if (!match) {

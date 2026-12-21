@@ -25,6 +25,7 @@ import { logs } from "../utils/logs";
 import { deletePlaylist } from "../utils/mix-to-playlist";
 import { getPlaylistAlbums } from "../utils/playlist-albums";
 
+import { reconcilePlaylist } from "../utils/lidarr-reconcile";
 import { clearPlaylistState, rewritePlaylistM3u } from "../utils/playlist-m3u";
 
 /**
@@ -122,6 +123,8 @@ export async function postProcessTidarr(
   const playlistId = (item as ProcessingItemWithPlaylist).playlistId;
   if (playlistId) {
     deletePlaylist(playlistId, item.id);
+    // New m3u is in the library: retire Tidarr copies Lidarr now owns (clears playlist state)
+    await reconcilePlaylist(item);
     clearPlaylistState(item.id);
   }
 
