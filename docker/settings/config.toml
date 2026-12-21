@@ -161,4 +161,4 @@ allowed = ["playlist"]
 
 # album = "m3u/{type}/{album.artist} - {album.title}"
 # mix = "m3u/{type}/{now:%x}"
-playlist = "m3u/{type}/{playlist.title}"
+playlist = "m3u/playlist/{playlist.title}"
