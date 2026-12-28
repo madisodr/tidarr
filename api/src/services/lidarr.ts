@@ -45,9 +45,18 @@ export const normalize = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+// How long answers from Lidarr are reused. LIDARR_CACHE_TTL_MS overrides both
+// (0 = always ask Lidarr again, which the e2e tests rely on).
+const cacheTtl = (fallbackMs: number) => {
+  const configured = process.env.LIDARR_CACHE_TTL_MS;
+  return configured !== undefined && !isNaN(Number(configured))
+    ? Number(configured)
+    : fallbackMs;
+};
+
 let artistCache: { at: number; data: LidarrArtist[] } | null = null;
 async function getArtists() {
-  if (!artistCache || Date.now() - artistCache.at > 5 * 60_000) {
+  if (!artistCache || Date.now() - artistCache.at >= cacheTtl(5 * 60_000)) {
     artistCache = { at: Date.now(), data: await lidarr<LidarrArtist[]>("/artist") };
   }
   return artistCache.data;
@@ -57,7 +66,7 @@ async function getArtists() {
 const artistDataCache = new Map<number, { at: number; tracks: LidarrTrack[]; files: LidarrTrackFile[] }>();
 async function getArtistData(artistId: number) {
   const hit = artistDataCache.get(artistId);
-  if (hit && Date.now() - hit.at < 60_000) return hit;
+  if (hit && Date.now() - hit.at < cacheTtl(60_000)) return hit;
 
   const [tracks, files] = await Promise.all([lidarr<LidarrTrack[]>(`/track?artistId=${artistId}`), lidarr<LidarrTrackFile[]>(`/trackfile?artistId=${artistId}`)]);
   const entry = { at: Date.now(), tracks, files };
