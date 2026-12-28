@@ -35,25 +35,6 @@ type Options = {
 // The Playwright worker is the host: the container reaches the fakes through it
 const HOST = "host.docker.internal";
 
-/**
- * Settings every Lidarr test starts from, on top of .env.e2e.
- * Override per group of tests with test.use({ tidarrEnv: { NAME: "value" | null } }).
- */
-const LIDARR_TEST_ENV: Record<string, string> = {
-  // No audio analysis on fake audio files
-  REPLAY_GAIN: "false",
-  // .env.e2e points Plex at an unresolvable host: use a closed port so the
-  // scan request at the end of post-processing fails instantly
-  PLEX_URL: "http://127.0.0.1:9",
-  // m3u entries are written as ./<path relative to the library>
-  M3U_BASEPATH_FILE: ".",
-  // Really retire duplicates (tests turn this off to check the dry run)
-  LIDARR_RECONCILE: "true",
-  LIDARR_RECONCILE_DELETE: "true",
-  // Always ask Lidarr again: production caches its answers for minutes
-  LIDARR_CACHE_TTL_MS: "0",
-};
-
 const FAKE_TIDDL = path.resolve(__dirname, "tests/utils/fake-tiddl.py");
 
 const FAKE_TIDAL_AUTH = {
@@ -83,8 +64,8 @@ export const test = base.extend<Fixtures & Options>({
 
   tidarr: [
     async ({ tidarrEnv, fakeTidal, fakeLidarr }, use) => {
-      const env = loadE2EEnv();
-      Object.assign(env, LIDARR_TEST_ENV, {
+      const env = loadE2EEnv(".env.e2e.lidarr");
+      Object.assign(env, {
         TIDAL_API_URL: `http://${HOST}:${fakeTidal.port}`,
         TIDAL_OPENAPI_URL: `http://${HOST}:${fakeTidal.port}`,
         LIDARR_URL: `http://${HOST}:${fakeLidarr.port}`,
