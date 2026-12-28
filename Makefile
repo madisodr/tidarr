@@ -75,6 +75,8 @@ docker-build:
 	
 docker-build-test:
 	docker buildx build --platform linux/amd64 --target production --bu ild-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t sendai.snowshoe-universe.ts.net:3005/danimal/${IMAGE}:${IMAGE_TAG} .
+
+docker-push-test:
 	docker push sendai.snowshoe-universe.ts.net:3005/danimal/${IMAGE}:${IMAGE_TAG}
 
 docker-run: ## Run tidarr docker image
