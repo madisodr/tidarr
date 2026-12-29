@@ -157,6 +157,17 @@ export interface SettingsResponse {
     NAVIDROME_PUBLIC_URL?: string;
     NAVIDROME_USER?: string;
     NAVIDROME_PASSWORD?: string;
+    SUBSONIC_URL?: string;
+    SUBSONIC_USER?: string;
+    SUBSONIC_PASSWORD?: string;
+    SUBSONIC_MUSIC_PATH?: string;
+    SUBSONIC_PATH_FROM?: string;
+    SUBSONIC_PATH_TO?: string;
+    SUBSONIC_M3U_PATH_FROM?: string;
+    SUBSONIC_M3U_PATH_TO?: string;
+    SUBSONIC_RECONCILE?: string;
+    SUBSONIC_RECONCILE_DELETE?: string;
+    SUBSONIC_RECONCILE_TRASH?: string;
     GOTIFY_URL?: string;
     GOTIFY_TOKEN?: string;
     PUID?: string;

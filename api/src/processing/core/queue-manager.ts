@@ -8,6 +8,7 @@ import { postProcessLidarr } from "../post-processing/lidarr-post-processor";
 import { postProcessTidarr } from "../post-processing/tidarr-post-processor";
 import { cleanFolder, hasFileToMove } from "../utils/jobs";
 import { logs } from "../utils/logs";
+import { forgetTempPlaylist } from "../utils/playlist-m3u";
 
 const MAX_RETRIES = 3;
 const RATE_LIMIT_RETRY_DELAY_MS = 2 * 60 * 1000;
@@ -113,6 +114,14 @@ export class QueueManager {
       // Download completed
       delete item.process;
 
+      // Skipped: already in the Subsonic library, nothing to post-process
+      if (item.status === "finished") {
+        this.updateItemCallback(item);
+        await this.updateItemInQueueFileCallback(item);
+        this.processQueue();
+        return;
+      }
+
       // Rate limit: wait, then retry for as long as Tidal keeps limiting us
       if (item.rateLimited) {
         this.scheduleRateLimitRetry(item);
@@ -178,6 +187,8 @@ export class QueueManager {
    * otherwise cleans the folder, then moves on to the next item
    */
   private async abandonDownload(item: ProcessingItemType): Promise<void> {
+    forgetTempPlaylist(item.id);
+
     // Rescue partially downloaded files instead of wiping them
     const hadPartialFiles = await hasFileToMove(
       `${PROCESSING_PATH}/${item.id}`,

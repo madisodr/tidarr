@@ -38,6 +38,7 @@ Tidarr is a Docker image that provides a web interface to download up to **24-bi
   - [Plex/Plexamp](#plex-integration)
   - [Jellyfin](#jellyfin-integration)
   - [Navidrome](#navidrome-integration)
+  - [Subsonic duplicate check](#subsonic-duplicate-check)
   - [Gotify](#gotify)
   - [Ntfy](#ntfy)
   - [Apprise Api](#apprise-api)
@@ -473,6 +474,37 @@ environment:
 
 > [!NOTE]
 > All Navidrome API queries are proxied through the Tidarr backend to avoid CORS issues and keep your credentials secure. The search button displays real-time result counts (artists, albums, tracks) from your Navidrome library using the Subsonic API. Library scan is triggered automatically after each download.
+
+### Subsonic duplicate check
+
+Skip downloads of songs your Subsonic-compatible server (Navidrome, Gonic, Airsonic...) already has.
+
+- A single track already in the library is not downloaded again.
+- For a synced playlist, only the missing tracks are downloaded. The playlist m3u still lists every track, pointing at the library's file for the ones it already has.
+- **Reconcile** (optional): when a song Tidarr downloaded earlier shows up in the library later, the next sync points the playlist at the library's file and removes Tidarr's duplicate.
+
+```yaml
+environment:
+  - ...
+  - SUBSONIC_URL=http://navidrome.url # NAVIDROME_URL / _USER / _PASSWORD are used when these are not set
+  - SUBSONIC_USER=navidrome_user
+  - SUBSONIC_PASSWORD=navidrome_password
+  - SUBSONIC_MUSIC_PATH=/music # where the server's music folder is mounted in Tidarr (default: the download path)
+  # Reconcile (all optional)
+  - SUBSONIC_RECONCILE=true # enable
+  - SUBSONIC_RECONCILE_DELETE=true # really remove Tidarr's duplicates (without it, they are only logged)
+  - SUBSONIC_RECONCILE_TRASH=/shared/trash # move them there instead of deleting
+```
+
+Only the server's `search3` endpoint is used, with token authentication (your password is never sent). Songs are matched on artist and title, ignoring case, accents and suffixes such as "(Remastered)" or "feat. ...". In playlists, a version whose length differs by more than 15 seconds is considered another recording. A song is only counted as owned when its file exists inside the Tidarr container, so `SUBSONIC_MUSIC_PATH` must point at the library. If the server cannot be reached, everything is downloaded as usual.
+
+Other settings:
+
+- `SUBSONIC_PATH_FROM` / `SUBSONIC_PATH_TO`: for servers reporting absolute paths, rewrites the `FROM` prefix to `TO`.
+- `SUBSONIC_M3U_PATH_FROM` / `SUBSONIC_M3U_PATH_TO`: when the library is outside Tidarr's download folder, rewrites its paths in the m3u as your media server sees them.
+
+> [!NOTE]
+> If the server indexes Tidarr's own download folder, Tidarr's copies count as "in the library": nothing is downloaded twice, and reconcile only retires a copy when the library holds a different file.
 
 ### Gotify
 

@@ -11,6 +11,10 @@ import {
   deletePlaylist,
   getTracksByMixId,
 } from "../utils/mix-to-playlist";
+import { filterPlaylistAgainstSubsonic } from "../utils/playlist-subsonic-filter";
+import { writeAllExistM3u } from "../utils/playlist-m3u";
+import { reconcilePlaylist } from "../utils/subsonic-reconcile";
+import { skipIfInSubsonic, subsonicEnabled } from "../../services/subsonic";
 
 /**
  * Prepares a mix for download by converting it to a Tidal playlist
@@ -64,6 +68,33 @@ export async function handleDownload(
     await getFavoriteAlbums(item);
     await app.locals.processingStack.actions.removeItem(item.id);
     // removeItem triggers processQueue internally — no need to call onComplete
+    return;
+  }
+
+  // Synced playlists: leave out the tracks the Subsonic library already has
+  if (item.type === "playlist" && subsonicEnabled() && item.source !== "lidarr") {
+    const result = await filterPlaylistAgainstSubsonic(item);
+
+    if (result.kind === "all_exist") {
+      logs(item.id, "⏭️ [SUBSONIC] Every track already in library, nothing to download");
+      await writeAllExistM3u(item);
+      await reconcilePlaylist(item);
+      item.status = "finished";
+      item.skipped = true;
+      item.loading = false;
+      onComplete(); // queue-manager's finished early return handles it
+      return;
+    }
+
+    if (result.kind === "filtered") {
+      playlistId = result.playlistId;
+      item.url = `playlist/${playlistId}`;
+    }
+  }
+
+  // Single tracks: skip the download when the library already has it
+  if (await skipIfInSubsonic(item, app)) {
+    onComplete(); // let the queue manager advance
     return;
   }
 
