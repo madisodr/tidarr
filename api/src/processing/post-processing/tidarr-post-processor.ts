@@ -25,6 +25,9 @@ import { logs } from "../utils/logs";
 import { deletePlaylist } from "../utils/mix-to-playlist";
 import { getPlaylistAlbums } from "../utils/playlist-albums";
 
+import { reconcilePlaylist } from "../utils/lidarr-reconcile";
+import { clearPlaylistState, rewritePlaylistM3u } from "../utils/playlist-m3u";
+
 /**
  * Checks if an item should proceed with post-processing
  * @param item - The processing item
@@ -85,6 +88,9 @@ export async function postProcessTidarr(
 
   // Update m3u item path (playlist/mix only — favorite_tracks M3U is written directly to library after move)
   await replacePathInM3U(item);
+  
+  // Add Lidarr-owned tracks to the playlist m3u (no-op for unfiltered items)
+  await rewritePlaylistM3u(item);
 
   // Beets process
   await beets(item.id);
@@ -117,6 +123,9 @@ export async function postProcessTidarr(
   const playlistId = (item as ProcessingItemWithPlaylist).playlistId;
   if (playlistId) {
     deletePlaylist(playlistId, item.id);
+    // New m3u is in the library: retire Tidarr copies Lidarr now owns (clears playlist state)
+    await reconcilePlaylist(item);
+    clearPlaylistState(item.id);
   }
 
   // Generate M3U for favorite_tracks directly in library (fetches full list from Tidal in date-added order)

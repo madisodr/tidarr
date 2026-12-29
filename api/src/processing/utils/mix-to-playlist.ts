@@ -1,3 +1,4 @@
+import { TIDAL_API_URL, TIDAL_OPENAPI_URL } from "../../../constants";
 import { getAppInstance } from "../../helpers/app-instance";
 import { fetchTidalWithRefresh } from "../../helpers/fetch-tidal";
 import { ProcessingItemType } from "../../types";
@@ -12,7 +13,7 @@ export async function getTracksByMixId(item: ProcessingItemType) {
 
   logs(item.id, `🕖 [MIX]: Get track from mix id`);
 
-  const url = `https://api.tidal.com/v1/mixes/${item.id}/items?countryCode=${tiddlConfig.auth.country_code}`;
+  const url = `${TIDAL_API_URL}/v1/mixes/${item.id}/items?countryCode=${tiddlConfig.auth.country_code}`;
 
   const options: RequestInit = {};
   options.headers = new Headers({
@@ -51,7 +52,7 @@ export async function createNewPlaylist(item: ProcessingItemType) {
 
   logs(item.id, `🕖 [MIX]: Create new playlist`);
 
-  const url = `https://openapi.tidal.com/v2/playlists?countryCode=${tiddlConfig?.auth?.country_code}`;
+  const url = `${TIDAL_OPENAPI_URL}/v2/playlists?countryCode=${tiddlConfig?.auth?.country_code}`;
   const options: RequestInit = {};
   options.method = "POST";
   options.headers = new Headers({
@@ -93,7 +94,7 @@ export async function deletePlaylist(playlistId: string, itemId: string) {
 
   logs(itemId, `🕖 [MIX]: Delete temporary playlist`);
 
-  const url = `https://api.tidal.com/v1/playlists/${playlistId}?countryCode=${tiddlConfig.auth.country_code}`;
+  const url = `${TIDAL_API_URL}/v1/playlists/${playlistId}?countryCode=${tiddlConfig.auth.country_code}`;
   const options: RequestInit = {};
   options.method = "DELETE";
   options.headers = new Headers({
@@ -119,7 +120,7 @@ async function getPlaylistEtag(playlistId: number) {
   if (!tiddlConfig) return;
 
   const playlistRes = await fetchTidalWithRefresh(
-    `https://api.tidal.com/v1/playlists/${playlistId}?countryCode=${tiddlConfig.auth.country_code}`,
+    `${TIDAL_API_URL}/v1/playlists/${playlistId}?countryCode=${tiddlConfig.auth.country_code}`,
   );
 
   if (!playlistRes.ok) {
@@ -151,7 +152,7 @@ export async function addTracksToPlaylist(
   logs(itemId, `🕖 [MIX]: Add track ids to new playlist`);
 
   const etag = await getPlaylistEtag(playlistId);
-  const url = `https://api.tidal.com/v1/playlists/${playlistId}/items?countryCode=${tiddlConfig.auth.country_code}&deviceType=BROWSER`;
+  const url = `${TIDAL_API_URL}/v1/playlists/${playlistId}/items?countryCode=${tiddlConfig.auth.country_code}&deviceType=BROWSER`;
 
   const options: RequestInit = {
     method: "POST",

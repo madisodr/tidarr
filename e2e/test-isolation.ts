@@ -19,7 +19,7 @@ type TestOptions = {
 };
 
 // Load environment variables from .env.e2e and optional .env.e2e.local or custom env file
-function loadE2EEnv(customEnvFile?: string): Record<string, string> {
+export function loadE2EEnv(customEnvFile?: string): Record<string, string> {
   const envPath = path.resolve(__dirname, ".env.e2e");
 
   const env: Record<string, string> = {
