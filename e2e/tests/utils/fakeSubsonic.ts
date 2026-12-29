@@ -16,6 +16,8 @@ export type FakeSubsonicSong = {
   duration: number;
   isDir: false;
   suffix: string;
+  /** Id of the library (music folder) the song belongs to, if any. */
+  libraryId?: string;
 };
 
 /**
@@ -40,6 +42,7 @@ export class FakeSubsonic {
 
   private server: http.Server | null = null;
   private songs: FakeSubsonicSong[] = [];
+  private libraries: { id: string; name: string }[] = [];
   private nextId = 1;
 
   async start(): Promise<void> {
@@ -62,6 +65,11 @@ export class FakeSubsonic {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
+  /** Declares a library (music folder), as listed by getMusicFolders. */
+  addLibrary(id: string, name: string): void {
+    this.libraries.push({ id, name });
+  }
+
   /** Adds a song to the server's index. `path` is relative to its music folder. */
   addSong(opts: {
     artist: string;
@@ -71,6 +79,8 @@ export class FakeSubsonic {
     albumArtist?: string;
     artists?: string[];
     duration?: number;
+    /** Name of a library declared with addLibrary. */
+    library?: string;
   }): void {
     this.songs.push({
       id: `song-${this.nextId++}`,
@@ -83,6 +93,9 @@ export class FakeSubsonic {
       duration: opts.duration ?? 200,
       isDir: false,
       suffix: "flac",
+      libraryId: opts.library
+        ? this.libraries.find((l) => l.name === opts.library)?.id
+        : undefined,
     });
   }
 
@@ -140,6 +153,8 @@ export class FakeSubsonic {
         return ok();
       case "startScan":
         return ok({ scanStatus: { scanning: true, count: 0 } });
+      case "getMusicFolders":
+        return ok({ musicFolders: { musicFolder: this.libraries } });
       case "search3":
         return ok({ searchResult3: this.search(params) });
       default:
@@ -162,10 +177,13 @@ export class FakeSubsonic {
     const offset = Number(params.songOffset ?? 0);
 
     const hits = this.songs.filter((s) => {
+      if (params.musicFolderId && s.libraryId !== params.musicFolderId) return false;
       const text = fold(`${s.artist} ${s.albumArtist ?? ""} ${s.title} ${s.album}`);
       return words.every((w) => text.includes(w));
     });
     // Like Navidrome, the key is missing when there is nothing to list
-    return hits.length ? { song: hits.slice(offset, offset + count) } : {};
+    return hits.length
+      ? { song: hits.slice(offset, offset + count).map(({ libraryId: _omit, ...song }) => song) }
+      : {};
   }
 }

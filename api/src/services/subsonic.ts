@@ -14,6 +14,13 @@
 //   SUBSONIC_PATH_FROM / SUBSONIC_PATH_TO
 //       Only for servers that report absolute paths (Airsonic): rewrites the
 //       /from prefix to /to, for a library mounted at a different place.
+//   SUBSONIC_EXCLUDE_LIBRARIES
+//       Comma separated names (or ids) of server libraries to ignore, so that
+//       Tidarr's own library is not mistaken for "already owned".
+//       e.g. TidarrLibrary
+//   SUBSONIC_LIBRARY_PATHS
+//       Where each library is mounted in Tidarr, when its folder is not
+//       <SUBSONIC_MUSIC_PATH>/<library name>. e.g. LidarrLibrary=/lidarr,Jp=/jp
 import crypto from "crypto";
 import { Express } from "express";
 import fs from "fs";
@@ -107,6 +114,50 @@ async function subsonic<T>(
   return body as T;
 }
 
+type MusicFolder = { id: string | number; name: string };
+
+const list = (value?: string) =>
+  (value ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+const excludedLibraries = () => list(process.env.SUBSONIC_EXCLUDE_LIBRARIES);
+
+const isFolder = (folder: MusicFolder, wanted: string) =>
+  wanted === String(folder.id) ||
+  wanted.toLowerCase() === folder.name.toLowerCase();
+
+let foldersCache: { at: number; folders: MusicFolder[] } | null = null;
+async function musicFolders(): Promise<MusicFolder[]> {
+  if (foldersCache && Date.now() - foldersCache.at < 5 * 60_000) {
+    return foldersCache.folders;
+  }
+  const { musicFolders } = await subsonic<{
+    musicFolders?: { musicFolder?: MusicFolder | MusicFolder[] };
+  }>("getMusicFolders", {});
+  const raw = musicFolders?.musicFolder ?? [];
+  const folders = Array.isArray(raw) ? raw : [raw];
+  foldersCache = { at: Date.now(), folders };
+  return folders;
+}
+
+/** The libraries to search: all of them (null), or all but the excluded ones. */
+async function librariesToSearch(): Promise<(MusicFolder | null)[]> {
+  const excluded = excludedLibraries();
+  if (!excluded.length) return [null];
+
+  const all = await musicFolders();
+  const unknown = excluded.filter((e) => !all.some((f) => isFolder(f, e)));
+  if (unknown.length) {
+    // Fail loudly rather than silently treating Tidarr's own library as owned
+    throw new Error(
+      `SUBSONIC_EXCLUDE_LIBRARIES: no library named ${unknown.join(", ")} (the server has: ${all.map((f) => f.name).join(", ") || "none"})`,
+    );
+  }
+  return all.filter((f) => !excluded.some((e) => isFolder(f, e)));
+}
+
 const musicRoot = () =>
   process.env.SUBSONIC_MUSIC_PATH ||
   (getAppInstance().locals.tiddlConfig?.download?.download_path as
@@ -114,16 +165,39 @@ const musicRoot = () =>
     | undefined) ||
   "/music";
 
-/** Path reported by the server -> path inside the Tidarr container. */
-function toTidarrPath(reported: string): string {
+/**
+ * Path reported by the server -> where the file may be inside the Tidarr
+ * container. With several libraries the server does not say which folder a
+ * relative path belongs to, so the likely places are listed, best first.
+ */
+function toTidarrPaths(reported: string, folder: MusicFolder | null): string[] {
   if (path.isAbsolute(reported)) {
     const from = process.env.SUBSONIC_PATH_FROM;
     const to = process.env.SUBSONIC_PATH_TO;
-    return from && to && reported.startsWith(from)
-      ? to + reported.slice(from.length)
-      : reported;
+    return [
+      from && to && reported.startsWith(from)
+        ? to + reported.slice(from.length)
+        : reported,
+    ];
   }
-  return path.join(musicRoot(), reported);
+
+  const configured = list(process.env.SUBSONIC_LIBRARY_PATHS)
+    .map((entry) => entry.split("="))
+    .find(([name]) => folder && isFolder(folder, name.trim()));
+  if (configured?.[1]) return [path.join(configured[1].trim(), reported)];
+
+  const root = musicRoot();
+  return folder
+    ? [path.join(root, folder.name, reported), path.join(root, reported)]
+    : [path.join(root, reported)];
+}
+
+/** Tidarr's own download folder: what it put there is not "already owned". */
+function inTidarrLibrary(file: string): boolean {
+  const own = getAppInstance().locals.tiddlConfig?.download?.download_path as
+    | string
+    | undefined;
+  return !!own && file.startsWith(own.replace(/\/$/, "") + path.sep);
 }
 
 // "Artist feat. Guest", "A & B", "A, B": any of the names may be the one Tidal lists first
@@ -157,38 +231,48 @@ export async function findExistingTrack(opts: {
   const wantTitle = normalize(opts.title);
   if (!wantArtist || !wantTitle) return null;
 
-  const { searchResult3 } = await subsonic<{
-    searchResult3?: { song?: SubsonicSong[] };
-  }>("search3", {
-    query: `${wantArtist} ${wantTitle}`,
-    songCount: SEARCH_SONG_COUNT,
-    artistCount: 0,
-    albumCount: 0,
-  });
+  const excluding = excludedLibraries().length > 0;
+  let notVisible: string | null = null;
 
-  const sameTrack = (song: SubsonicSong) =>
-    !song.isDir &&
-    !!song.path &&
-    normalize(song.title) === wantTitle &&
-    artistNames(song).includes(wantArtist) &&
-    (!opts.durationSec ||
-      !song.duration ||
-      Math.abs(song.duration - opts.durationSec) <= DURATION_TOLERANCE_SEC);
+  for (const folder of await librariesToSearch()) {
+    const { searchResult3 } = await subsonic<{
+      searchResult3?: { song?: SubsonicSong[] };
+    }>("search3", {
+      query: `${wantArtist} ${wantTitle}`,
+      songCount: SEARCH_SONG_COUNT,
+      artistCount: 0,
+      albumCount: 0,
+      ...(folder ? { musicFolderId: folder.id } : {}),
+    });
 
-  const candidates = (searchResult3?.song ?? []).filter(sameTrack);
-  if (!candidates.length) {
+    const sameTrack = (song: SubsonicSong) =>
+      !song.isDir &&
+      !!song.path &&
+      normalize(song.title) === wantTitle &&
+      artistNames(song).includes(wantArtist) &&
+      (!opts.durationSec ||
+        !song.duration ||
+        Math.abs(song.duration - opts.durationSec) <= DURATION_TOLERANCE_SEC);
+
+    // The index can be ahead of (or behind) the disk: only trust a file Tidarr can see
+    for (const song of (searchResult3?.song ?? []).filter(sameTrack)) {
+      const places = toTidarrPaths(song.path!, folder).filter(
+        // A guessed path can land in Tidarr's own folder: never count that
+        (file) => !(excluding && inTidarrLibrary(file)),
+      );
+      const file = places.find((p) => fs.existsSync(p));
+      if (file) return file;
+      notVisible ??= places[0] ?? song.path!;
+    }
+  }
+
+  if (notVisible) {
+    console.log(
+      `⚠️ [SUBSONIC] ${opts.artist} - ${opts.title} is indexed but its file is not visible to Tidarr (${notVisible}). Check SUBSONIC_MUSIC_PATH. Downloading it.`,
+    );
+  } else {
     console.log(`❌ [SUBSONIC] Not found: ${opts.artist} - ${opts.title}`);
-    return null;
   }
-
-  // The index can be ahead of (or behind) the disk: only trust a file Tidarr can see
-  for (const song of candidates) {
-    const file = toTidarrPath(song.path!);
-    if (fs.existsSync(file)) return file;
-  }
-  console.log(
-    `⚠️ [SUBSONIC] ${opts.artist} - ${opts.title} is indexed but its file is not visible to Tidarr (${toTidarrPath(candidates[0].path!)}). Check SUBSONIC_MUSIC_PATH. Downloading it.`,
-  );
   return null;
 }
 
