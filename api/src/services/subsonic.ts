@@ -261,9 +261,6 @@ export async function findExistingTrack(opts: {
         (file) => !(excluding && inTidarrLibrary(file)),
       );
       
-      console.log(`[DEBUG] [SUBSONIC] PATH : ${song.path}`);
-      console.log(`[DEBUG] [SUBSONIC] PLACES[0] : ${places[0]}`);
-      
       const file = places.find((p) => fs.existsSync(p));
       if (file) return file;
       notVisible ??= places[0] ?? song.path!;
