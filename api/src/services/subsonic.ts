@@ -60,14 +60,20 @@ function credentials() {
 
 export const subsonicEnabled = () => credentials() !== null;
 
+// Qualifiers that label an edition of a recording, not a different recording.
+// Deliberately not every parenthesis: "(Live)", "(Remix)" or "(Acoustic)" are
+// other recordings and must stay different.
+const EDITION =
+  "remaster|deluxe|version|edit|mono|stereo|bonus|explicit|clean|expanded|anniversary|album|single";
+
 export const normalize = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "") // strip accents
-    .replace(/\(.*?(remaster|deluxe|version|edit|mono|stereo).*?\)/g, "")
+    .replace(new RegExp(`\\([^)]*(${EDITION})[^)]*\\)`, "g"), "")
     .replace(/\[.*?\]/g, "")
-    .replace(/\s+-\s+.*(remaster|version|edit).*$/g, "")
+    .replace(new RegExp(`\\s+-\\s+[^-]*(${EDITION})[^-]*$`), "")
     .replace(/\bfeat\.?.*$/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();

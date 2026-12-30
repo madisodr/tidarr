@@ -287,6 +287,46 @@ test.describe("Subsonic duplicate check: single tracks", () => {
     await expect.poll(() => tidarr.logs()).toContain(`skipping: /music/${relative}`);
   });
 
+  test("Should match a song whose Tidal title carries an edition label like (Bonus Track)", async ({
+    tidarr, fakeTidal, fakeSubsonic,
+  }) => {
+    const track = {
+      id: 5003, artist: "Kendrick Lamar", album: "good kid, m.A.A.d city (Deluxe)", year: 2012,
+      trackNumber: 1, title: "The Recipe (Bonus Track)",
+    };
+    const relative = "Kendrick Lamar/[2012] good kid, m.A.A.d city/CD 02/01 - Kendrick Lamar - The Recipe.flac";
+    fakeTidal.addTrack(track);
+    fakeSubsonic.addSong({ artist: "Kendrick Lamar", title: "The Recipe", path: relative });
+    await tidarrFiles(tidarr).write(`/music/${relative}`);
+
+    const api = tidarrApi(tidarr);
+    await api.saveTrack(track);
+    const item = await api.waitForItem(String(track.id));
+
+    expect(item.skipped).toBe(true);
+    expect(await tidarrFiles(tidarr).tiddlRuns()).toEqual([]);
+  });
+
+  test("Should not treat a live version as the studio song", async ({
+    tidarr, fakeTidal, fakeSubsonic,
+  }) => {
+    const track = {
+      id: 5004, artist: "Kendrick Lamar", album: "Live", year: 2013,
+      trackNumber: 1, title: "The Recipe (Live)",
+    };
+    const relative = "Kendrick Lamar/Album/01 - The Recipe.flac";
+    fakeTidal.addTrack(track);
+    fakeSubsonic.addSong({ artist: "Kendrick Lamar", title: "The Recipe", path: relative });
+    await tidarrFiles(tidarr).write(`/music/${relative}`);
+
+    const api = tidarrApi(tidarr);
+    await api.saveTrack(track);
+    const item = await api.waitForItem(String(track.id));
+
+    expect(item.skipped).not.toBe(true);
+    expect(await tidarrFiles(tidarr).tiddlRuns()).toHaveLength(1);
+  });
+
   test("Should match when the server credits several artists", async ({
     tidarr, fakeTidal, fakeSubsonic,
   }) => {
