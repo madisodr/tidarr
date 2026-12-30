@@ -256,6 +256,26 @@ test.describe("Subsonic duplicate check: playlists", () => {
     expect(fakeTidal.deleted).toContain(fakeTidal.created[0]); // temporary playlist cleaned up
   });
 
+  test("Should retry when Tidal answers 412 and still filter the playlist", async ({
+    tidarr, fakeTidal, fakeSubsonic,
+  }) => {
+    const tracks = seedRoadTrip(fakeTidal);
+    await subsonicGains(fakeSubsonic, tidarr, [tracks.two]);
+    fakeTidal.staleEtags = 2;
+
+    const api = tidarrApi(tidarr);
+    const files = tidarrFiles(tidarr);
+    await api.watchPlaylist(ROAD_TRIP.id, ROAD_TRIP.title);
+    await api.triggerSync();
+    const item = await api.waitForItem(ROAD_TRIP.id);
+
+    expect(item.status).toBe("finished");
+    const runs = await files.tiddlRuns();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].tracks).toEqual([1001, 1003]);
+    expect(tidarr.logs()).not.toContain("Filter failed");
+  });
+
   test("Should still download the whole playlist when Tidal fails for a reason other than a missing song", async ({
     tidarr, fakeTidal, fakeSubsonic,
   }) => {

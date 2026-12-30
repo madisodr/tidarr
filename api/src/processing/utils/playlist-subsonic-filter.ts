@@ -38,13 +38,40 @@ export type PlaylistFilterResult =
  * when one track has been withdrawn, so on a 404 the batch is split until the
  * withdrawn tracks are found. Returns their ids; any other error is thrown.
  */
+/**
+ * Tidal answers 412 when the playlist changed between reading its ETag and
+ * adding to it (it lags behind our own previous request). Every attempt reads a
+ * fresh ETag, so waiting a moment and retrying is enough.
+ */
+async function addWithEtagRetry(
+  playlistId: string,
+  ids: number[],
+  itemId: string,
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await addTracksToPlaylist(
+        playlistId as unknown as number,
+        ids,
+        itemId,
+      );
+    } catch (error) {
+      if ((error as { status?: number }).status !== 412 || attempt >= 4) {
+        throw error;
+      }
+      logs(itemId, `⚠️ [SUBSONIC] Tidal playlist changed (412), retrying...`);
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+}
+
 async function addAvailableTracks(
   playlistId: string,
   ids: number[],
   itemId: string,
 ): Promise<number[]> {
   try {
-    await addTracksToPlaylist(playlistId as unknown as number, ids, itemId);
+    await addWithEtagRetry(playlistId, ids, itemId);
     return [];
   } catch (error) {
     if ((error as { status?: number }).status !== 404) throw error;

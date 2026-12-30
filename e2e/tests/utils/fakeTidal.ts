@@ -79,6 +79,8 @@ export class FakeTidal {
   readonly unavailable = new Set<number>();
   /** Make every add-to-playlist call fail with this status (e.g. 500). */
   addFailure: number | undefined;
+  /** Reject this many add calls with 412 (stale ETag) before accepting. */
+  staleEtags = 0;
   makeUnavailable(...ids: number[]) {
     ids.forEach((id) => this.unavailable.add(id));
   }
@@ -143,6 +145,10 @@ export class FakeTidal {
             .split(",")
             .filter(Boolean)
             .map(Number);
+          if (this.staleEtags > 0) {
+            this.staleEtags--;
+            return json(412, { status: 412 });
+          }
           if (this.addFailure) return json(this.addFailure, { status: this.addFailure });
           // onArtifactNotFound=FAIL: one withdrawn track rejects the whole batch
           if (ids.some((id) => this.unavailable.has(id))) {
