@@ -25,7 +25,7 @@ import { logs } from "../utils/logs";
 import { deletePlaylist } from "../utils/mix-to-playlist";
 import { getPlaylistAlbums } from "../utils/playlist-albums";
 import { clearPlaylistState, rewritePlaylistM3u } from "../utils/playlist-m3u";
-import { reconcilePlaylist } from "../utils/subsonic-reconcile";
+import { reconcilePlaylist, snapshotOldPlaylist } from "../utils/subsonic-reconcile";
 
 /**
  * Checks if an item should proceed with post-processing
@@ -90,6 +90,8 @@ export async function postProcessTidarr(
 
   // Add the tracks the Subsonic library owns to the playlist m3u (no-op for unfiltered items)
   await rewritePlaylistM3u(item);
+  // Now the m3u's exact place is known: remember what the previous one listed (before the move overwrites it)
+  snapshotOldPlaylist(item);
 
   // Beets process
   await beets(item.id);

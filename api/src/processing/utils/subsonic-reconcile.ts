@@ -17,8 +17,11 @@ import { ProcessingItemType } from "../../types";
 import { logs } from "./logs";
 import {
   clearPlaylistState,
+  getPlaylistM3uRel,
   getPlaylistPlan,
   OldM3uEntry,
+  peekOldPlaylistEntries,
+  playlistM3uRelPath,
   PlaylistPlanEntry,
   setOldPlaylistEntries,
   takeOldPlaylistEntries,
@@ -34,14 +37,11 @@ const libraryOf = () =>
     | string
     | undefined;
 
-/** Same name tiddl / writeAllExistM3u use for the playlist m3u inside the library. */
+/** The playlist's m3u inside the library: where tiddl put it, else from its template. */
 function playlistM3uPath(item: ProcessingItemType, library: string): string {
-  const cfg = getAppInstance().locals.tiddlConfig;
-  const template = cfg?.m3u?.templates?.playlist ?? "Playlists/{playlist.title}";
-  const safeTitle = (item.title || "Playlist").replace(/[\\/:*?"<>|]/g, "_");
   return path.join(
     library,
-    `${template.replace(/\{playlist\.title\}/g, safeTitle)}.m3u`,
+    getPlaylistM3uRel(item.id) ?? playlistM3uRelPath(item),
   );
 }
 
@@ -77,7 +77,7 @@ function parseM3u(content: string): OldM3uEntry[] {
  * previous run listed, so they can be retired once Subsonic owns them.
  */
 export function snapshotOldPlaylist(item: ProcessingItemType): void {
-  if (!enabled()) return;
+  if (!enabled() || peekOldPlaylistEntries(item.id)) return;
   const library = libraryOf();
   if (!library) return;
   try {
@@ -152,9 +152,7 @@ function retargetOtherPlaylists(
   library: string,
   moved: Map<string, string>, // old abs -> new m3u entry
 ): void {
-  const cfg = getAppInstance().locals.tiddlConfig;
-  const template = cfg?.m3u?.templates?.playlist ?? "Playlists/{playlist.title}";
-  const dir = path.join(library, path.dirname(template));
+  const dir = path.dirname(playlistM3uPath(item, library));
   if (!fs.existsSync(dir)) return;
   const current = playlistM3uPath(item, library);
 
@@ -190,14 +188,25 @@ export async function reconcilePlaylist(item: ProcessingItemType): Promise<void>
   const old = takeOldPlaylistEntries(item.id);
   try {
     const library = libraryOf();
-    if (!enabled() || !plan || !old?.length || !library) return;
+    if (!enabled() || !plan || !library) return;
 
     const newM3u = playlistM3uPath(item, library);
-    if (!fs.existsSync(newM3u)) return;
+    if (!old?.length) {
+      logs(
+        item.id,
+        `ℹ️ [RECONCILE] No previous m3u found for this playlist (expected ${path.relative(library, newM3u)}): nothing to compare. Normal on the first sync.`,
+      );
+      return;
+    }
+    if (!fs.existsSync(newM3u)) {
+      logs(item.id, `⚠️ [RECONCILE] The new m3u is not in the library (${newM3u}): nothing done`);
+      return;
+    }
     const newContent = fs.readFileSync(newM3u, "utf-8");
     const apply = process.env.SUBSONIC_RECONCILE_DELETE === "true";
 
     const moved = new Map<string, string>();
+    let alsoOwned = 0;
     for (const o of old) {
       const abs = resolveEntry(o.entry, library);
       if (!abs.startsWith(library + path.sep) || !fs.existsSync(abs)) continue;
@@ -206,6 +215,7 @@ export async function reconcilePlaylist(item: ProcessingItemType): Promise<void>
         (p) => p.existingPath && sameTrack(p, o, abs, library),
       );
       if (!match?.existingPath) continue;
+      alsoOwned++;
 
       const subsonicAbs = path.resolve(match.existingPath);
       if (sameFile(abs, subsonicAbs)) continue; // Subsonic already owns this very file
@@ -233,6 +243,10 @@ export async function reconcilePlaylist(item: ProcessingItemType): Promise<void>
       }
     }
 
+    logs(
+      item.id,
+      `🔎 [RECONCILE] ${old.length} entries in the previous m3u, ${alsoOwned} also in the Subsonic library, ${moved.size} retired`,
+    );
     if (moved.size) retargetOtherPlaylists(item, library, moved);
   } finally {
     clearPlaylistState(item.id);

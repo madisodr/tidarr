@@ -88,7 +88,7 @@ def main():
         save, template = m3u_settings()
         entry["playlist_title"] = playlist["title"]
         if save:
-            m3u = os.path.join(dest, template.replace("{playlist.title}", safe(playlist["title"])) + ".m3u")
+            m3u = os.path.join(dest, template.replace("{type}", "playlist").replace("{playlist.title}", safe(playlist["title"])) + ".m3u")
             os.makedirs(os.path.dirname(m3u), exist_ok=True)
             with open(m3u, "w", encoding="utf-8") as handle:
                 handle.write("\n".join(lines) + "\n")

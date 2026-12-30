@@ -34,11 +34,34 @@ export const takeOldPlaylistEntries = (id: string) => {
   oldEntries.delete(id);
   return e;
 };
+export const peekOldPlaylistEntries = (id: string) => oldEntries.get(id);
+
+// Where tiddl put the playlist's m3u (relative to the library), once a download has produced it
+const m3uRelPaths = new Map<string, string>();
+export const setPlaylistM3uRel = (id: string, rel: string) =>
+  m3uRelPaths.set(id, rel);
+export const getPlaylistM3uRel = (id: string) => m3uRelPaths.get(id);
+
+/**
+ * Where the playlist's m3u goes in the library, from tiddl's template
+ * (e.g. "m3u/{type}/{playlist.title}"). Used when no download tells us.
+ */
+export function playlistM3uRelPath(item: ProcessingItemType): string {
+  const template =
+    getAppInstance().locals.tiddlConfig?.m3u?.templates?.playlist ??
+    "Playlists/{playlist.title}";
+  const safeTitle = (item.title || "Playlist").replace(/[\\/:*?"<>|]/g, "_");
+  return `${template
+    .replace(/\{type\}/g, "playlist")
+    .replace(/\{playlist\.title\}/g, safeTitle)}.m3u`;
+}
+
 export const forgetTempPlaylist = (id: string) => tempPlaylists.delete(id);
 export function clearPlaylistState(id: string) {
   plans.delete(id);
   tempPlaylists.delete(id);
   oldEntries.delete(id);
+  m3uRelPaths.delete(id);
 }
 
 const getBasePath = () =>
@@ -108,6 +131,10 @@ export async function rewritePlaylistM3u(
       return false;
     }
 
+    setPlaylistM3uRel(
+      item.id,
+      path.relative(`${PROCESSING_PATH}/${item.id}`, m3uPath),
+    );
     const downloaded = parseEntries(fs.readFileSync(m3uPath, "utf-8"));
     const missingCount = plan.filter((e) => !e.existingPath).length;
     if (downloaded.length !== missingCount) {
@@ -141,12 +168,7 @@ export async function writeAllExistM3u(item: ProcessingItemType): Promise<void> 
   const allowed = cfg.m3u.allowed;
   if (allowed?.length && !allowed.includes("playlist")) return;
 
-  const template = cfg.m3u.templates?.playlist ?? "Playlists/{playlist.title}";
-  const safeTitle = (item.title || "Playlist").replace(/[\\/:*?"<>|]/g, "_");
-  const m3uFilePath = path.join(
-    libraryPath,
-    `${template.replace(/\{playlist\.title\}/g, safeTitle)}.m3u`,
-  );
+  const m3uFilePath = path.join(libraryPath, playlistM3uRelPath(item));
 
   try {
     fs.mkdirSync(path.dirname(m3uFilePath), { recursive: true });
