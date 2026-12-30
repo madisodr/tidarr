@@ -10,7 +10,6 @@ import {
   tidarrApi,
   tidarrFiles,
   tidarrPath,
-  type TidarrHandle,
 } from "./utils/subsonicHelpers";
 
 /**
@@ -271,9 +270,6 @@ test.describe("Subsonic duplicate check: Tidarr's own library is excluded", () =
 });
 
 test.describe("Subsonic reconcile: Tidarr's library is excluded", () => {
-  // Playlists live in <library>/m3u/playlist, so "../.." is the library root
-  test.use({ tidarrEnv: { ...LIBRARIES_ENV, M3U_BASEPATH_FILE: "../.." } });
-
   async function sync(api: ReturnType<typeof tidarrApi>) {
     await api.triggerSync();
     return api.waitForItem(ROAD_TRIP.id);
@@ -294,14 +290,7 @@ test.describe("Subsonic reconcile: Tidarr's library is excluded", () => {
     }
   }
 
-  const entry = (path: string) => `../..${path.slice("/music".length)}`;
-
-  /** True when the entry leads to a file from the folder the playlist is in. */
-  async function resolvesFromPlaylist(tidarr: TidarrHandle, line: string) {
-    const quoted = `'${line.replace(/'/g, `'\\''`)}'`;
-    const { exitCode } = await tidarr.exec(`cd /music/m3u/playlist && test -f ${quoted}`);
-    return exitCode === 0;
-  }
+  const entry = (path: string) => `.${path.slice("/music".length)}`;
 
   test("Should only retire Tidarr's copy once another library really has the song", async ({
     tidarr, fakeTidal, fakeSubsonic,
@@ -342,42 +331,11 @@ test.describe("Subsonic reconcile: Tidarr's library is excluded", () => {
     expect(await files.exists(tidarrPath(tracks.one))).toBe(false);
     expect(await files.read(theirs)).toBe("lidarr's copy");
     expect(await files.exists(tidarrPath(tracks.two))).toBe(true);
-    // The other library is outside Tidarr's folder: the playlist gets a path
-    // relative to itself, not an absolute one
-    const m3u = await files.m3u(ROAD_TRIP_M3U);
-    expect(m3u).toEqual([
-      `../../../shared/libs/LidarrLibrary/${subsonicRelPath(tracks.one)}`,
+    // The library is outside Tidarr's folder, so the playlist gets its full path
+    expect(await files.m3u(ROAD_TRIP_M3U)).toEqual([
+      theirs,
       entry(tidarrPath(tracks.two)),
       entry(tidarrPath(tracks.three)),
     ]);
-    for (const line of m3u) expect(await resolvesFromPlaylist(tidarr, line)).toBe(true);
-  });
-
-  test("Should write a path relative to the playlist for songs that are in another library", async ({
-    tidarr, fakeTidal, fakeSubsonic,
-  }) => {
-    setUpLibraries(fakeSubsonic);
-    const tracks = seedRoadTrip(fakeTidal);
-    const files = tidarrFiles(tidarr);
-    fakeSubsonic.addSong({
-      artist: tracks.two.artist,
-      title: tracks.two.title,
-      library: "LidarrLibrary",
-      path: subsonicRelPath(tracks.two),
-    });
-    await files.write(inLibrary("LidarrLibrary", tracks.two));
-
-    const api = tidarrApi(tidarr);
-    await api.watchPlaylist(ROAD_TRIP.id, ROAD_TRIP.title);
-    await sync(api);
-
-    const m3u = await files.m3u(ROAD_TRIP_M3U);
-    expect(m3u).toEqual([
-      entry(tidarrPath(tracks.one)),
-      `../../../shared/libs/LidarrLibrary/${subsonicRelPath(tracks.two)}`,
-      entry(tidarrPath(tracks.three)),
-    ]);
-    // Opened from the playlist's own folder, every line reaches its file
-    for (const line of m3u) expect(await resolvesFromPlaylist(tidarr, line)).toBe(true);
   });
 });

@@ -501,8 +501,7 @@ Only the server's `search3` endpoint is used, with token authentication (your pa
 Other settings:
 
 - `SUBSONIC_PATH_FROM` / `SUBSONIC_PATH_TO`: for servers reporting absolute paths, rewrites the `FROM` prefix to `TO`.
-- Songs that live in another library are written in the m3u relative to your `M3U_BASEPATH_FILE`, the same way as Tidarr's own files. With `M3U_BASEPATH_FILE=../..` and playlists in `<TidarrLibrary>/m3u/playlist`, a song in a sibling library becomes `../../../LidarrLibrary/Artist/Album/Song.flac`.
-- `SUBSONIC_M3U_PATH_FROM` / `SUBSONIC_M3U_PATH_TO`: overrides that, rewriting the `FROM` prefix of such a path to `TO` instead.
+- `SUBSONIC_M3U_PATH_FROM` / `SUBSONIC_M3U_PATH_TO`: when the library is outside Tidarr's download folder, rewrites its paths in the m3u as your media server sees them.
 
 > [!NOTE]
 > If the server indexes Tidarr's own download folder, Tidarr's copies count as "in the library": nothing is downloaded twice, and reconcile only retires a copy when the library holds a different file.

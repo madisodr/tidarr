@@ -50,18 +50,12 @@ export function toM3uPath(existingPath: string, libraryPath: string): string {
   if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
     return `${getBasePath()}/${rel}`;
   }
-
-  // Outside Tidarr's library: an explicit translation wins
+  // Outside Tidarr's library: optional translation, else absolute
   const from = process.env.SUBSONIC_M3U_PATH_FROM;
   const to = process.env.SUBSONIC_M3U_PATH_TO;
-  if (from && to && existingPath.startsWith(from)) {
-    return to + existingPath.slice(from.length);
-  }
-
-  // Otherwise keep the offset from the library root that the base path already
-  // describes: base "../.." + "../LidarrLibrary/x" = "../../../LidarrLibrary/x",
-  // which is how a media server resolves it from the playlist's own folder
-  return path.posix.join(getBasePath(), rel.split(path.sep).join("/"));
+  return from && to && existingPath.startsWith(from)
+    ? to + existingPath.slice(from.length)
+    : existingPath;
 }
 
 function buildM3u(
