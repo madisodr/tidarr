@@ -75,6 +75,14 @@ export class FakeTidal {
   }
 
   /** The temporary playlist Tidarr created (even once deleted): its title and track ids. */
+  /** Tracks Tidal no longer has: they cannot be added to a playlist (404). */
+  readonly unavailable = new Set<number>();
+  /** Make every add-to-playlist call fail with this status (e.g. 500). */
+  addFailure: number | undefined;
+  makeUnavailable(...ids: number[]) {
+    ids.forEach((id) => this.unavailable.add(id));
+  }
+
   temporaryPlaylist(): { id: string; title: string; trackIds: number[] } | undefined {
     const id = this.created[0];
     const playlist = id ? this.playlists.get(id) : undefined;
@@ -135,6 +143,11 @@ export class FakeTidal {
             .split(",")
             .filter(Boolean)
             .map(Number);
+          if (this.addFailure) return json(this.addFailure, { status: this.addFailure });
+          // onArtifactNotFound=FAIL: one withdrawn track rejects the whole batch
+          if (ids.some((id) => this.unavailable.has(id))) {
+            return json(404, { status: 404, userMessage: "Track not found" });
+          }
           playlist.trackIds.push(...ids);
           return json(200, { lastUpdated: Date.now(), addedItemIds: ids });
         }

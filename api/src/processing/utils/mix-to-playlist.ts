@@ -171,8 +171,10 @@ export async function addTracksToPlaylist(
   const response = await fetchTidalWithRefresh(url, options);
 
   if (!response.ok) {
-    throw new Error(
-      `❌ [MIX]: Failed to add track to playlist: ${response.status}`,
+    // status lets callers tell "a track is gone from Tidal" (404) from other failures
+    throw Object.assign(
+      new Error(`❌ [MIX]: Failed to add track to playlist: ${response.status}`),
+      { status: response.status },
     );
   }
   const json = await response.json();

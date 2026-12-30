@@ -33,6 +33,30 @@ export type PlaylistFilterResult =
 
 
 
+/**
+ * Adds tracks to the temporary playlist. Tidal rejects the whole batch (404)
+ * when one track has been withdrawn, so on a 404 the batch is split until the
+ * withdrawn tracks are found. Returns their ids; any other error is thrown.
+ */
+async function addAvailableTracks(
+  playlistId: string,
+  ids: number[],
+  itemId: string,
+): Promise<number[]> {
+  try {
+    await addTracksToPlaylist(playlistId as unknown as number, ids, itemId);
+    return [];
+  } catch (error) {
+    if ((error as { status?: number }).status !== 404) throw error;
+    if (ids.length === 1) return ids;
+    const middle = Math.ceil(ids.length / 2);
+    return [
+      ...(await addAvailableTracks(playlistId, ids.slice(0, middle), itemId)),
+      ...(await addAvailableTracks(playlistId, ids.slice(middle), itemId)),
+    ];
+  }
+}
+
 export async function filterPlaylistAgainstSubsonic(
   item: ProcessingItemType,
 ): Promise<PlaylistFilterResult> {
@@ -54,8 +78,8 @@ export async function filterPlaylistAgainstSubsonic(
     // Videos can't go through a track-id playlist: don't risk dropping them
     if (entries.some((e) => e.type !== "track")) return { kind: "unchanged" };
 
-    const plan: PlaylistPlanEntry[] = [];
-    const missing: number[] = [];
+    let plan: PlaylistPlanEntry[] = [];
+    let missing: number[] = [];
     let existing = 0;
     for (const { item: t } of entries) {
       const artist = t.artists?.[0]?.name || t.artist?.name || "";
@@ -88,8 +112,27 @@ export async function filterPlaylistAgainstSubsonic(
       return { kind: "unchanged" };
     }
 
-    await addTracksToPlaylist(tempId as unknown as number, missing, item.id);
+    const gone = await addAvailableTracks(tempId, missing, item.id);
+    if (gone.length) {
+      // No longer on Tidal, so tiddl cannot download them either: leave them
+      // out of the plan (and the m3u) instead of giving up on the filter
+      for (const id of gone) {
+        const e = plan.find((p) => p.trackId === id);
+        logs(
+          item.id,
+          `⚠️ [SUBSONIC] No longer on Tidal, leaving it out: ${e ? `${e.artist} - ${e.title}` : id}`,
+        );
+      }
+      plan = plan.filter((p) => !gone.includes(p.trackId));
+      missing = missing.filter((id) => !gone.includes(id));
+    }
     setPlaylistPlan(item.id, plan);
+
+    if (missing.length === 0) {
+      // Nothing left to download: the library has everything that still exists
+      await deletePlaylist(tempId, item.id);
+      return { kind: "all_exist" };
+    }
 
     tempPlaylists.set(item.id, tempId);
     logs(

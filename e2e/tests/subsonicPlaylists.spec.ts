@@ -225,6 +225,77 @@ test.describe("Subsonic duplicate check: playlists", () => {
     ]);
   });
 
+  test("Should leave out a song that is no longer on Tidal and still skip the ones the library has", async ({
+    tidarr, fakeTidal, fakeSubsonic,
+  }) => {
+    const tracks = seedRoadTrip(fakeTidal);
+    await subsonicGains(fakeSubsonic, tidarr, [tracks.two]);
+    fakeTidal.makeUnavailable(tracks.three.id); // withdrawn: Tidal answers 404 for it
+
+    const api = tidarrApi(tidarr);
+    const files = tidarrFiles(tidarr);
+    await api.watchPlaylist(ROAD_TRIP.id, ROAD_TRIP.title);
+    await api.triggerSync();
+    const item = await api.waitForItem(ROAD_TRIP.id);
+
+    expect(item.status).toBe("finished");
+    // Not the whole playlist: just the one song that is both missing and available
+    const runs = await files.tiddlRuns();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].url).toMatch(/^playlist\/temp-playlist-/);
+    expect(runs[0].tracks).toEqual([1001]);
+    expect(await files.exists(tidarrPath(tracks.two))).toBe(false);
+    expect(await files.exists(tidarrPath(tracks.three))).toBe(false);
+    // The playlist lists what exists, without the withdrawn song
+    expect(await files.m3u(ROAD_TRIP_M3U)).toEqual([
+      asM3uEntry(tidarrPath(tracks.one)),
+      asM3uEntry(subsonicPath(tracks.two)),
+    ]);
+    await expect.poll(() => tidarr.logs()).toContain("No longer on Tidal, leaving it out: Artist Two - Song Three");
+    expect(tidarr.logs()).not.toContain("Filter failed");
+    expect(fakeTidal.deleted).toContain(fakeTidal.created[0]); // temporary playlist cleaned up
+  });
+
+  test("Should still download the whole playlist when Tidal fails for a reason other than a missing song", async ({
+    tidarr, fakeTidal, fakeSubsonic,
+  }) => {
+    const tracks = seedRoadTrip(fakeTidal);
+    await subsonicGains(fakeSubsonic, tidarr, [tracks.two]);
+    fakeTidal.addFailure = 500;
+
+    const api = tidarrApi(tidarr);
+    const files = tidarrFiles(tidarr);
+    await api.watchPlaylist(ROAD_TRIP.id, ROAD_TRIP.title);
+    await api.triggerSync();
+    const item = await api.waitForItem(ROAD_TRIP.id);
+
+    expect(item.status).toBe("finished");
+    const runs = await files.tiddlRuns();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].url).toBe(`playlist/${ROAD_TRIP.id}`);
+    expect(tidarr.logs()).toContain("Filter failed");
+  });
+
+  test("Should not download anything when the only missing songs are gone from Tidal", async ({
+    tidarr, fakeTidal, fakeSubsonic,
+  }) => {
+    const tracks = seedRoadTrip(fakeTidal);
+    await subsonicGains(fakeSubsonic, tidarr, [tracks.two]);
+    fakeTidal.makeUnavailable(tracks.one.id, tracks.three.id);
+
+    const api = tidarrApi(tidarr);
+    const files = tidarrFiles(tidarr);
+    await api.watchPlaylist(ROAD_TRIP.id, ROAD_TRIP.title);
+    await api.triggerSync();
+    const item = await api.waitForItem(ROAD_TRIP.id);
+
+    expect(item.status).toBe("finished");
+    expect(item.skipped).toBe(true);
+    expect(await files.tiddlRuns()).toEqual([]);
+    expect(await files.m3u(ROAD_TRIP_M3U)).toEqual([asM3uEntry(subsonicPath(tracks.two))]);
+    expect(fakeTidal.deleted).toContain(fakeTidal.created[0]); // the empty temporary playlist is removed
+  });
+
   test("Should not download anything when the server has every song", async ({
     tidarr, fakeTidal, fakeSubsonic,
   }) => {
