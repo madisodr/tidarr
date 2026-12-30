@@ -74,10 +74,10 @@ docker-build:
 	docker buildx build --platform ${PLATFORMS} --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t ${IMAGE}:${IMAGE_TAG} .
 	
 docker-build-test:
-	docker buildx build --platform linux/amd64 --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t gitea.sendai.danielrmadison.com/danimal/tidarr:v0.0.1 .
+	docker buildx build --platform linux/amd64 --target production --build-arg VERSION=${BUILD_VERSION} -f ${DOCKERFILE} -t gitea.sendai.danielrmadison.com/danimal/tidarr:v0.0.2 .
 
 docker-push-test:
-	docker push gitea.sendai.danielrmadison.com/danimal/tidarr:v0.0.1
+	docker push gitea.sendai.danielrmadison.com/danimal/tidarr:v0.0.2
 
 docker-run: ## Run tidarr docker image
 	docker run \

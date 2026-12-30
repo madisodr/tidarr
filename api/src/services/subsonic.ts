@@ -271,9 +271,7 @@ export async function findExistingTrack(opts: {
     console.log(
       `⚠️ [SUBSONIC] ${opts.artist} - ${opts.title} is indexed but its file is not visible to Tidarr (${notVisible}). Check SUBSONIC_MUSIC_PATH. Downloading it.`,
     );
-  } else {
-    console.log(`❌ [SUBSONIC] Not found: ${opts.artist} - ${opts.title}`);
-  }
+  } 
   return null;
 }
 
